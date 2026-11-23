@@ -4,6 +4,26 @@ MCP server for local files and shell jobs.
 
 An MCP server that gives an agent ten tools: five for files, five for commands. Writes can be checked against a hash and are read back after they land. Command output is one text stream, read with a Unicode code-point cursor.
 
+## Architecture
+
+One process serves every caller. Each request builds its own MCP server object. Jobs are not kept on that object.
+
+```mermaid
+flowchart TB
+  client[MCP client]
+  client --> stdio[stdio]
+  client --> http[Streamable HTTP /mcp]
+  stdio --> server[finch-shell-mcp]
+  http --> server
+  server --> files[File tools, shared by every session]
+  server --> jobs[Job tools, one table per session]
+  files --> disk[Local files]
+  jobs --> procs[Child process tree]
+  jobs --> logs[Logs in FINCH_SHELL_HOME]
+```
+
+stdio has one job table. HTTP uses one table per `Mcp-Session-Id`. Calls without that header share the anonymous table. Files, file locks, and the limit of 64 live jobs are process-wide. Two sessions cannot see each other's jobs, and they can read and write the same path.
+
 ## Features
 
 - Files: stat, read by byte offset, replace a whole file, exact text replace, insert or delete at a byte offset. A successful write is read back.
