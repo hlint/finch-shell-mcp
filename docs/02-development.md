@@ -63,6 +63,8 @@ Detection order is in the contract. Codecs use `iconv-lite`. `TextDecoder` is us
 
 On POSIX the child is `detached` and becomes its own process group. Stopping a job closes stdin first. Windows uses `taskkill /T /F`. POSIX sends `SIGTERM` to the group, waits at most 5 seconds, then `SIGKILL`, and also signals every process that was in the tree before the kill. The process snapshot is cached. The cache is dropped before the result is checked. Zombies are not counted as survivors.
 
+`job_read` with `wait_ms` waits out one burst. A burst is continuous output followed by 1500 ms of quiet, or by the process exiting. A job that is already `standing_by` waits for the next burst instead of returning immediately. `exec` and `job_send` still return when the job leaves `running`.
+
 Output is decoded before the cursor is assigned. The unit is a Unicode code point. The ring keeps the latest 2,000,000 code points. An earlier `job_read` reads the log file. The memory limit samples the process-tree working set about once a second and stops the job when it is exceeded.
 
 ## Constants

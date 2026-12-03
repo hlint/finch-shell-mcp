@@ -502,6 +502,24 @@ async function waitNotRunning(job: Job, waitMs: number): Promise<void> {
   refresh(job)
 }
 
+async function waitForRead(job: Job, waitMs: number): Promise<void> {
+  const deadline = Date.now() + waitMs
+  await job.queue
+  refresh(job)
+  const startChars = job.totalChars
+  let burst = job.status === 'running'
+  while (Date.now() < deadline) {
+    await job.queue
+    refresh(job)
+    if (isTerminal(job.status)) return
+    if (job.status === 'running' || job.totalChars > startChars) burst = true
+    if (burst && job.status === 'standing_by') return
+    await delay(Math.min(50, Math.max(1, deadline - Date.now())))
+  }
+  await job.queue
+  refresh(job)
+}
+
 export async function jobRead(raw: unknown): Promise<Record<string, unknown>> {
   const args = asArgs(raw)
   rejectUnknown(args, READ_FIELDS)
@@ -514,7 +532,7 @@ export async function jobRead(raw: unknown): Promise<Record<string, unknown>> {
   const lostJob = mine.lost.get(id)
   if (!mine.jobs.has(id) && lostJob) return lostView(lostJob)
   const job = requireJob(id)
-  if (waitMs > 0) await waitNotRunning(job, waitMs)
+  if (waitMs > 0) await waitForRead(job, waitMs)
   else refresh(job)
   return readView(job, cursor, maxChars, false)
 }

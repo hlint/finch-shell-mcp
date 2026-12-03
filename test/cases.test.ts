@@ -238,7 +238,7 @@ test('T-S-02 exceeding mem_limit_mb sets status to killed', async () => {
   const job = unwrap(await call(client, 'exec', {
     mode: 'argv',
     program: 'node',
-    args: ['-e', "const b=Buffer.alloc(200*1024*1024); b.fill(1); setInterval(()=>{},1e9)"],
+    args: ['-e', "const b=Buffer.alloc(200*1024*1024); b.fill(1); setInterval(()=>process.stdout.write('.'), 400)"],
     mem_limit_mb: 80,
     ttl_ms: 60_000,
     grace_ms: 200,
@@ -256,7 +256,7 @@ test('T-S-03 a write after close_after is E_STDIN_CLOSED', async () => {
     ttl_ms: 60_000,
   }))
   unwrap(await call(client, 'job_send', { job_id: job.job_id, input: 'hi', cursor: 0, close_after: true, wait_ms: 5000 }))
-  const ready = unwrap(await call(client, 'job_read', { job_id: job.job_id, wait_ms: 5000 }))
+  const ready = unwrap(await call(client, 'job_read', { job_id: job.job_id }))
   assert.equal(ready.status, 'standing_by')
   await expectCode('job_send', { job_id: job.job_id, input: 'again', cursor: ready.cursor }, 'E_STDIN_CLOSED')
   unwrap(await call(client, 'job_kill', { job_id: job.job_id, grace_ms: 200 }))
@@ -292,6 +292,40 @@ test('T-S-05 wait_ms returns when the job leaves running', async () => {
   const page = unwrap(await call(client, 'job_read', { job_id: job.job_id, wait_ms: 10000 }))
   assert.equal(page.status, 'standing_by')
   unwrap(await call(client, 'job_kill', { job_id: job.job_id, grace_ms: 200 }))
+})
+
+test('T-S-05b a quiet job waits for the next burst', async () => {
+  const job = unwrap(await call(client, 'exec', {
+    mode: 'argv',
+    program: 'node',
+    args: ['-e', "setTimeout(() => { process.stdout.write('one\\n'); setTimeout(() => process.stdout.write('two\\n'), 200) }, 4000); setInterval(() => {}, 1e9)"],
+    timeout: 3000,
+    ttl_ms: 60_000,
+  }))
+  assert.equal(job.status, 'standing_by')
+  assert.equal(String(job.text).includes('one'), false)
+  const started = Date.now()
+  const page = unwrap(await call(client, 'job_read', { job_id: job.job_id, cursor: 0, wait_ms: 10000 }))
+  const waited = Date.now() - started
+  assert.ok(waited >= 3500, `waited ${waited}`)
+  assert.match(page.text, /one\r?\ntwo\r?\n/)
+  assert.equal(page.status, 'standing_by')
+  unwrap(await call(client, 'job_kill', { job_id: job.job_id, grace_ms: 200 }))
+})
+
+test('T-S-05c a quiet job returns when a late process exits', async () => {
+  const job = unwrap(await call(client, 'exec', {
+    mode: 'argv',
+    program: 'node',
+    args: ['-e', "setTimeout(() => { process.stdout.write('success\\n'); process.exit(0) }, 4000)"],
+    timeout: 3000,
+    ttl_ms: 60_000,
+  }))
+  assert.equal(job.status, 'standing_by')
+  assert.equal(String(job.text).includes('success'), false)
+  const page = unwrap(await call(client, 'job_read', { job_id: job.job_id, cursor: 0, wait_ms: 10000 }))
+  assert.match(page.text, /success/)
+  assert.equal(page.status, 'finished')
 })
 
 test('T-S-06 exec returns in about 10 seconds and does not kill the job', async () => {

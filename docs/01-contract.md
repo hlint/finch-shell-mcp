@@ -632,7 +632,7 @@ Two questions cover the rest:
 | Tool | In one line |
 |---|---|
 | `exec` | Start a job and wait until it leaves `running` or `timeout` elapses (default 10 seconds). The response includes one read of the last 4096 code points |
-| `job_read` | Read output by code-point cursor. `wait_ms` greater than 0 waits until the job leaves `running`. There is no `job_wait` |
+| `job_read` | Read output by code-point cursor. `wait_ms` greater than 0 waits out one burst. From `standing_by` that is the next burst. There is no `job_wait` |
 | `job_send` | Write stdin. The response includes one read. The default wait is 10 seconds |
 | `job_list` | List what is running |
 | `job_kill` | Stop the job, including its process tree |
@@ -892,7 +892,7 @@ One text stream and one cursor. stdout and stderr are concatenated in the order 
 |---|---|---|
 | `cursor` | 0 | A code-point index. Positive counts from the start. Negative counts from the end. Out of range becomes 0 |
 | `max_chars` | 16384 | Cap for this response. Maximum 16384 |
-| `wait_ms` | 0 | Wait until the job leaves `running`, or until this elapses. Maximum 60000 |
+| `wait_ms` | 0 | From `running`, wait until this burst stops. From `standing_by`, wait for the next output and then until that burst stops. A burst stops after 1500 ms of quiet or when the process exits. Maximum 60000 |
 
 ```json
 {
@@ -932,10 +932,10 @@ The cursor unit is a Unicode code point, not a byte and not a UTF-16 code unit. 
 | Read from the start | `cursor: 0` |
 | Continue | `cursor` from the previous response |
 | Last 4096 code points | `cursor: -4096` |
-| Wait for this burst to stop | `wait_ms: 10000` |
-| Wait until it exits | `wait_ms: 60000`. The call returns when `status` is terminal |
+| Wait for this burst to stop | From `running`, `wait_ms: 10000` |
+| Wait for a later line | From `standing_by`, `wait_ms: 60000`, and repeat until the line is present or `status` is terminal |
 
-`wait_ms` waits for a state change, not for new output. A job in `running` is expected to keep producing output inside each 1.5 second window, so waiting for "new output" would not end. The wait ends when the job is no longer `running`: it became quiet (`standing_by`) or it finished. If the wait elapses first, the response has the text so far and `status: "running"`. The job is unchanged.
+`wait_ms` of 0 returns the text already stored. A positive value does not return on the first new byte. Bytes that arrive with less than 1500 ms between them are one burst. From `running`, the call waits until that burst stops or the process exits. From `standing_by`, it waits until a new burst starts and then stops, or until the process exits. If `wait_ms` elapses first, the response has the text so far. The job is unchanged. The cap is 60 seconds, so a longer quiet stretch takes another call.
 
 The caller holds the cursor. If it is lost, read again from `cursor: 0`. The server does not remember where a caller left off.
 
@@ -1153,7 +1153,7 @@ Codes are only added. They are not renamed.
 - Output is one text stream. stdout and stderr are joined in arrival order.
 - `cursor`, `max_chars`, `total_chars`, and `chars_returned` are Unicode code points. Returned text does not start or end with a lone surrogate.
 - An `exec` response has the same shape as one `job_read`, and it reads the last 4096 code points by default.
-- There is no `job_wait`. `job_read` `wait_ms` waits for a state change.
+- There is no `job_wait`. `job_read` `wait_ms` waits out one burst. From `standing_by` it waits for the next burst.
 - `job_send` requires `cursor`.
 - One read returns at most 16384 code points.
 - Passing `tty` is `E_TTY_UNAVAILABLE`. Any other unknown field is `E_INVALID_ARG`.

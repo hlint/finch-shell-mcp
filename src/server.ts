@@ -110,7 +110,7 @@ export function createAppServer(): McpServer {
     'job_read',
     {
       title: 'Read job output',
-      description: 'cursor is a character index and may be negative. At most 16384 characters per call. wait_ms waits until the job leaves running.',
+      description: 'cursor is a character index and may be negative. At most 16384 characters per call. wait_ms waits out the current burst, or the next burst when the job is already standing_by.',
       inputSchema: loose(['job_id', 'cursor', 'max_chars', 'wait_ms']),
       annotations: { readOnlyHint: true },
     },
